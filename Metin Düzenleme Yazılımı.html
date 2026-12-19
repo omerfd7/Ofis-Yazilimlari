@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Metin Düzenleyici</title>
+<style>
+  * {
+    box-sizing: border-box;
+    font-family: Arial, sans-serif;
+    font-size: 16px;
+    color: #000000;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: #ffffff;
+  }
+
+  body {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .bar {
+    display: flex;
+    gap: 8px;
+    padding: 8px 12px;
+    border-bottom: 1px solid #000000;
+    background: #ffffff;
+  }
+
+  button {
+    background: #ffffff;
+    border: 1px solid #000000;
+    padding: 4px 12px;
+    cursor: pointer;
+  }
+
+  textarea {
+    flex: 1;
+    width: 100%;
+    border: none;
+    outline: none;
+    resize: none;
+    padding: 16px;
+    line-height: 1.5;
+    background: #ffffff;
+  }
+
+  input[type="file"] {
+    display: none;
+  }
+</style>
+</head>
+<body>
+  <div class="bar">
+    <button type="button" id="openBtn">Aç</button>
+    <button type="button" id="saveBtn">Kaydet</button>
+    <input type="file" id="fileInput" accept=".doc">
+  </div>
+  <textarea id="editor" spellcheck="false" autofocus></textarea>
+
+<script>
+  const editor = document.getElementById('editor');
+  const openBtn = document.getElementById('openBtn');
+  const saveBtn = document.getElementById('saveBtn');
+  const fileInput = document.getElementById('fileInput');
+
+  let currentFileName = 'belge.doc';
+
+  function escapeHtml(text) {
+    return text
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function buildDocHtml(text) {
+    const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+    const body = lines.map(line => {
+      if (line === '') return '<p><br></p>';
+      let escaped = escapeHtml(line)
+        .replace(/ {2,}/g, m => '&nbsp;'.repeat(m.length))
+        .replace(/^ /, '&nbsp;')
+        .replace(/\t/g, '&nbsp;&nbsp;&nbsp;&nbsp;');
+      return `<p>${escaped}</p>`;
+    }).join('\n');
+
+    return `\uFEFF<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">
+<head>
+<meta charset="utf-8">
+<style>
+  body, p {
+    font-family: Arial, sans-serif;
+    font-size: 16px;
+    color: #000000;
+    margin: 0;
+  }
+</style>
+</head>
+<body>
+${body}
+</body>
+</html>`;
+  }
+
+  function parseDocHtml(content) {
+    if (!/<(html|body|p|div|br)\b/i.test(content)) {
+      return content.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    }
+
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(content, 'text/html');
+    doc.querySelectorAll('style, script, head, xml').forEach(el => el.remove());
+
+    const paragraphs = doc.body.querySelectorAll(':scope > p, :scope > div');
+    if (paragraphs.length > 0 && doc.body.children.length === paragraphs.length) {
+      return Array.from(paragraphs).map(p => {
+        const html = p.innerHTML.trim().toLowerCase();
+        if (html === '<br>' || html === '<br/>' || html === '<br />' || html === '') {
+          return '';
+        }
+        return p.textContent.replace(/\u00A0/g, ' ');
+      }).join('\n');
+    }
+
+    doc.body.querySelectorAll('br').forEach(br => br.replaceWith('\n'));
+    doc.body.querySelectorAll('p, div, h1, h2, h3, h4, h5, h6, li, tr').forEach(el => {
+      el.append('\n');
+    });
+    return doc.body.textContent.replace(/\u00A0/g, ' ').replace(/\n$/, '');
+  }
+
+  function isBinaryOleDoc(buffer) {
+    const sig = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
+    const bytes = new Uint8Array(buffer.slice(0, 8));
+    return bytes.length === 8 && sig.every((b, i) => bytes[i] === b);
+  }
+
+  openBtn.addEventListener('click', () => {
+    fileInput.value = '';
+    fileInput.click();
+  });
+
+  fileInput.addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    if (!file.name.toLowerCase().endsWith('.doc')) {
+      alert('Sadece .doc dosyası açılabilir.');
+      return;
+    }
+
+    const buffer = await file.arrayBuffer();
+    if (isBinaryOleDoc(buffer)) {
+      alert('Bu ikili (Word 97-2003) .doc biçimi tarayıcıda doğrudan okunamıyor. Bu yazılımla kaydedilmiş .doc dosyalarını açabilirsiniz.');
+      return;
+    }
+
+    const text = new TextDecoder('utf-8').decode(buffer);
+    editor.value = parseDocHtml(text);
+    currentFileName = file.name;
+    editor.focus();
+  });
+
+  saveBtn.addEventListener('click', () => {
+    const docContent = buildDocHtml(editor.value);
+    const blob = new Blob([docContent], { type: 'application/msword;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = currentFileName.toLowerCase().endsWith('.doc')
+      ? currentFileName
+      : `${currentFileName}.doc`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    editor.focus();
+  });
+</script>
+</body>
+</html>
