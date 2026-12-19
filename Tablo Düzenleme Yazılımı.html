@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tablo Düzenleyici</title>
+<style>
+  * {
+    box-sizing: border-box;
+    font-family: Arial, sans-serif;
+    font-size: 16px;
+    color: #000000;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: #ffffff;
+  }
+
+  body {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .bar {
+    display: flex;
+    gap: 8px;
+    padding: 8px 12px;
+    border-bottom: 1px solid #000000;
+    background: #ffffff;
+  }
+
+  button {
+    background: #ffffff;
+    border: 1px solid #000000;
+    padding: 4px 12px;
+    cursor: pointer;
+  }
+
+  .grid-wrap {
+    flex: 1;
+    overflow: auto;
+    background: #ffffff;
+  }
+
+  table {
+    border-collapse: separate;
+    border-spacing: 0;
+    table-layout: fixed;
+    background: #ffffff;
+  }
+
+  th, td {
+    padding: 0;
+    margin: 0;
+    border-right: 1px solid #000000;
+    border-bottom: 1px solid #000000;
+    background: #ffffff;
+    font-weight: normal;
+  }
+
+  th {
+    height: 28px;
+    text-align: center;
+    user-select: none;
+  }
+
+  thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    width: 120px;
+  }
+
+  thead th.corner {
+    left: 0;
+    z-index: 3;
+    width: 48px;
+  }
+
+  tbody th {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    width: 48px;
+  }
+
+  td input {
+    width: 120px;
+    height: 28px;
+    border: none;
+    outline: none;
+    padding: 2px 6px;
+    background: #ffffff;
+    display: block;
+  }
+
+  td input:focus {
+    outline: 2px solid #000000;
+    outline-offset: -2px;
+  }
+
+  input[type="file"] {
+    display: none;
+  }
+</style>
+</head>
+<body>
+  <div class="bar">
+    <button type="button" id="openBtn">Aç</button>
+    <button type="button" id="saveBtn">Kaydet</button>
+    <input type="file" id="fileInput" accept=".xls">
+  </div>
+  <div class="grid-wrap">
+    <table id="grid"></table>
+  </div>
+
+<script>
+  const DEFAULT_ROWS = 100;
+  const DEFAULT_COLS = 26;
+
+  const grid = document.getElementById('grid');
+  const openBtn = document.getElementById('openBtn');
+  const saveBtn = document.getElementById('saveBtn');
+  const fileInput = document.getElementById('fileInput');
+
+  let rowCount = DEFAULT_ROWS;
+  let colCount = DEFAULT_COLS;
+  let currentFileName = 'tablo.xls';
+  let inputs = [];
+
+  function colName(index) {
+    let name = '';
+    let n = index;
+    while (n >= 0) {
+      name = String.fromCharCode((n % 26) + 65) + name;
+      n = Math.floor(n / 26) - 1;
+    }
+    return name;
+  }
+
+  function escapeHtml(text) {
+    return text
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function buildGrid(rows, cols, data = null) {
+    rowCount = Math.max(DEFAULT_ROWS, rows);
+    colCount = Math.max(DEFAULT_COLS, cols);
+    inputs = [];
+
+    const thead = document.createElement('thead');
+    const headRow = document.createElement('tr');
+    const corner = document.createElement('th');
+    corner.className = 'corner';
+    headRow.appendChild(corner);
+
+    for (let c = 0; c < colCount; c++) {
+      const th = document.createElement('th');
+      th.textContent = colName(c);
+      headRow.appendChild(th);
+    }
+    thead.appendChild(headRow);
+
+    const tbody = document.createElement('tbody');
+    for (let r = 0; r < rowCount; r++) {
+      const tr = document.createElement('tr');
+      const rowHead = document.createElement('th');
+      rowHead.textContent = String(r + 1);
+      tr.appendChild(rowHead);
+
+      const rowInputs = [];
+      for (let c = 0; c < colCount; c++) {
+        const td = document.createElement('td');
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.spellcheck = false;
+        input.dataset.r = String(r);
+        input.dataset.c = String(c);
+        if (data && data[r] && data[r][c] !== undefined) {
+          input.value = data[r][c];
+        }
+        td.appendChild(input);
+        tr.appendChild(td);
+        rowInputs.push(input);
+      }
+      inputs.push(rowInputs);
+      tbody.appendChild(tr);
+    }
+
+    grid.innerHTML = '';
+    grid.appendChild(thead);
+    grid.appendChild(tbody);
+  }
+
+  function focusCell(r, c) {
+    if (r >= 0 && r < rowCount && c >= 0 && c < colCount) {
+      inputs[r][c].focus();
+    }
+  }
+
+  grid.addEventListener('keydown', (e) => {
+    const el = e.target;
+    if (el.tagName !== 'INPUT') return;
+
+    const r = Number(el.dataset.r);
+    const c = Number(el.dataset.c);
+
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      focusCell(e.shiftKey ? r - 1 : r + 1, c);
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      focusCell(r + 1, c);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      focusCell(r - 1, c);
+    } else if (e.key === 'ArrowLeft' && el.selectionStart === 0 && el.selectionEnd === 0) {
+      e.preventDefault();
+      focusCell(r, c - 1);
+    } else if (
+      e.key === 'ArrowRight' &&
+      el.selectionStart === el.value.length &&
+      el.selectionEnd === el.value.length
+    ) {
+      e.preventDefault();
+      focusCell(r, c + 1);
+    }
+  });
+
+  function buildXlsContent() {
+    let maxRow = -1;
+    let maxCol = -1;
+
+    for (let r = 0; r < rowCount; r++) {
+      for (let c = 0; c < colCount; c++) {
+        if (inputs[r][c].value !== '') {
+          if (r > maxRow) maxRow = r;
+          if (c > maxCol) maxCol = c;
+        }
+      }
+    }
+
+    let tableRows = '';
+    if (maxRow === -1 || maxCol === -1) {
+      tableRows = '<tr><td></td></tr>';
+    } else {
+      for (let r = 0; r <= maxRow; r++) {
+        let cells = '';
+        for (let c = 0; c <= maxCol; c++) {
+          cells += `<td>${escapeHtml(inputs[r][c].value)}</td>`;
+        }
+        tableRows += `<tr>${cells}</tr>\n`;
+      }
+    }
+
+    return `\uFEFF<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+<head>
+<meta charset="utf-8">
+<style>
+  table {
+    border-collapse: collapse;
+  }
+  td {
+    font-family: Arial, sans-serif;
+    font-size: 16px;
+    color: #000000;
+    border: 1px solid #000000;
+    padding: 2px 6px;
+  }
+</style>
+</head>
+<body>
+<table>
+${tableRows}</table>
+</body>
+</html>`;
+  }
+
+  function parseXlsContent(content) {
+    const parser = new DOMParser();
+
+    if (/<Workbook\b/i.test(content)) {
+      const xml = parser.parseFromString(content, 'application/xml');
+      const xmlRows = xml.getElementsByTagName('Row');
+      const data = [];
+      let maxCols = 0;
+
+      for (let r = 0; r < xmlRows.length; r++) {
+        const row = [];
+        let colIndex = 0;
+        const cells = xmlRows[r].getElementsByTagName('Cell');
+        for (let i = 0; i < cells.length; i++) {
+          const idxAttr = cells[i].getAttribute('ss:Index') || cells[i].getAttribute('Index');
+          if (idxAttr) {
+            colIndex = Number(idxAttr) - 1;
+          }
+          const dataEl = cells[i].getElementsByTagName('Data')[0];
+          row[colIndex] = dataEl ? dataEl.textContent : '';
+          colIndex++;
+        }
+        if (row.length > maxCols) maxCols = row.length;
+        data.push(row);
+      }
+
+      return { data, rows: data.length, cols: maxCols };
+    }
+
+    const doc = parser.parseFromString(content, 'text/html');
+    const table = doc.querySelector('table');
+    if (!table) {
+      return { data: [[content.trim()]], rows: 1, cols: 1 };
+    }
+
+    const data = [];
+    let maxCols = 0;
+    const trs = table.querySelectorAll('tr');
+
+    trs.forEach((tr) => {
+      const row = [];
+      const cells = tr.querySelectorAll('td, th');
+      cells.forEach((cell) => {
+        const span = Math.max(1, Number(cell.getAttribute('colspan')) || 1);
+        const val = cell.textContent.replace(/\u00A0/g, ' ');
+        row.push(val);
+        for (let s = 1; s < span; s++) row.push('');
+      });
+      if (row.length > maxCols) maxCols = row.length;
+      data.push(row);
+    });
+
+    return { data, rows: data.length, cols: maxCols };
+  }
+
+  function isBinaryOleXls(buffer) {
+    const sig = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
+    const bytes = new Uint8Array(buffer.slice(0, 8));
+    return bytes.length === 8 && sig.every((b, i) => bytes[i] === b);
+  }
+
+  openBtn.addEventListener('click', () => {
+    fileInput.value = '';
+    fileInput.click();
+  });
+
+  fileInput.addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    if (!file.name.toLowerCase().endsWith('.xls')) {
+      alert('Sadece .xls dosyası açılabilir.');
+      return;
+    }
+
+    const buffer = await file.arrayBuffer();
+    if (isBinaryOleXls(buffer)) {
+      alert('Bu ikili (Excel 97-2003) .xls biçimi tarayıcıda doğrudan okunamıyor. Bu yazılımla kaydedilmiş .xls dosyalarını açabilirsiniz.');
+      return;
+    }
+
+    const text = new TextDecoder('utf-8').decode(buffer);
+    const parsed = parseXlsContent(text);
+    buildGrid(parsed.rows, parsed.cols, parsed.data);
+    currentFileName = file.name;
+    focusCell(0, 0);
+  });
+
+  saveBtn.addEventListener('click', () => {
+    const xlsContent = buildXlsContent();
+    const blob = new Blob([xlsContent], { type: 'application/vnd.ms-excel;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = currentFileName.toLowerCase().endsWith('.xls')
+      ? currentFileName
+      : `${currentFileName}.xls`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  });
+
+  buildGrid(DEFAULT_ROWS, DEFAULT_COLS);
+  focusCell(0, 0);
+</script>
+</body>
+</html>
